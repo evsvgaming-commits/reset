@@ -1,0 +1,86 @@
+# Reset
+
+Personal, single-user app to cut short-form video and compulsive texting and rebuild attention span.
+Two parts: `/web` (Next.js app, installable PWA) and `/extension` (Chrome + Edge MV3 blocker the app controls).
+Owner is the only user. Timezone America/New_York; a "day" is the local calendar day.
+
+## Status
+
+| Phase | Scope | State |
+|---|---|---|
+| 1 | Auth, Today, discipline tracker, score | Done |
+| 2 | Focus sessions + ladder, baseline, Focus Span | Next |
+| 3 | Extension blocking tied to focus sessions, pairing | |
+| 4 | Urge button + block page | |
+| 5 | Reset program, messaging window, slips + debrief | |
+| 6 | Evening/weekly reviews, charts, PWA install, Vercel deploy | |
+
+Work one phase at a time. After each: run it, unit-test the pure logic, commit, tell the owner how to try it, wait for go-ahead.
+
+## Commands
+
+```bash
+cd web && npm run dev          # http://localhost:3000 (needs web/.env.local)
+cd web && npm test             # vitest: pure domain logic in web/lib/domain
+cd web && npm run typecheck && npm run lint
+supabase/tests/run.sh          # SQL tests on a throwaway local Postgres 16 with a stub auth schema
+```
+
+In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supabase through the egress proxy
+(for example `NODE_USE_ENV_PROXY=1 npx next dev`). Not needed on a normal machine.
+
+## Supabase
+
+- Project `reset`, ref `cszssrzdcolpuaakstyo`, us-east-1. Migrations in `supabase/migrations/`, applied in order
+  (through the Supabase MCP `apply_migration`, or paste into the SQL editor). Never edit an applied migration; add a new one.
+- `web/.env.local`: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. No service-role key is used anywhere.
+- Sign-ups: a trigger on `auth.users` refuses any insert once one user exists. Also turn off sign-ups in the dashboard.
+
+## Architecture rules
+
+- **Reads**: server components query tables with the user's session; RLS allows `SELECT` of own rows only.
+- **Writes**: only through `SECURITY DEFINER` SQL functions in `public` (called via `supabase.rpc` from server actions in
+  `web/app/(app)/actions.ts`). Tables grant no insert/update/delete to `anon`/`authenticated`. Functions take the time
+  from the server clock in the user's timezone, which is what makes "no backfilling" and time windows enforceable.
+  Helpers live in schema `private` (not exposed). Raise user-facing messages with `raise exception '...'` (SQLSTATE P0001);
+  actions show P0001 messages verbatim and hide everything else.
+- **Pure logic** in `web/lib/domain/*` (time, rules, score; later ladder, program, blocking) with tests in `web/tests/`.
+  SQL functions mirror the rules that must be enforced; TS mirrors them for display. Keep both in sync and test both.
+- **Versioning**: edits to rules and settings write a row with `effective_from = tomorrow` (`rule_versions`,
+  `settings_versions`). `versionOn(rows, day)` picks the row in effect. Today never changes after the fact.
+- **Score** (`dailyScore`): 40 rules (even split across rules active that day; 40 if none), 30 focus minutes vs target
+  (capped), 20 clean day (no slips), 10 evening review. Parts are rounded, total = sum of parts.
+- **Rule types**: `time_locked` (checkable only inside the window, end inclusive to the minute, missed after),
+  `session` (auto-completed by a clean session with that tag and minimum length; never by hand), `manual`.
+  Undo is allowed only for a manual check made today while the rule is still checkable.
+
+## Decisions made with the owner (keep)
+
+- Ladder rung is a floor: start any ladder length at or above the rung; a longer clean session counts as a clean rep at the
+  rung. SAT block needs the configured minimum (45) regardless of rung.
+- Ending a program early is possible but logs a slip, forfeits banked days, takes effect at midnight.
+- During a program, these are locked (tighten only): block lists, messaging window length, daily focus target, non-negotiables.
+- Session failure: 3rd blocked hit fails immediately; blocking holds until the planned end even after a fail or early stop.
+  Closed tab or sleeping laptop does not fail a session (server keeps time).
+- Only clean-session minutes (plus the baseline) count toward focus points. Phone sessions count the same.
+- Clean day = zero slips; today is banked when it ends. Blocked attempts are urges with no result unless the flow is finished;
+  repeat hits on the same site within 20 s count once.
+- Tamper check only in desktop Chrome/Edge. Extension must be allowed in Incognito/InPrivate before a program starts;
+  turning that off is a slip.
+- Pairing: one-time 8-character code, valid 10 minutes; extension never holds the password.
+- Evening review opens 18:00. Weeks run Mon-Sun; weekly review opens Sunday 18:00.
+- If "Homework before screens" isn't active that day, the messaging window has no gate.
+- Extension: plain JavaScript, no build step.
+
+## Tone and design
+
+Strict, short sentences, facts and numbers. No emojis, no exclamation marks, no praise beyond stating the result,
+no brain-chemistry or medical claims. Example: "Session failed at 11:04. Three tries at Instagram. Run it back."
+Dark, high contrast, one accent (`--color-accent` #ffb000), large type, no decoration, no gamification.
+Tokens in `web/app/globals.css`. Mobile-first, `max-w-md` column.
+
+## Next.js 16 notes
+
+This Next.js version differs from older training data: read `web/node_modules/next/dist/docs/` before using an API.
+`middleware` is now `proxy.ts`. Cache Components is deliberately off (every page is per-user and request-time).
+Route types: `PageProps<"/day/[date]">`, `LayoutProps<"/">` are global; run `npx next typegen` if they go stale.
