@@ -4,7 +4,17 @@ import { addDays, formatDay } from "@/lib/domain/time";
 import { RuleRow } from "./rule-row";
 import { ScoreBlock } from "./score-block";
 
-export function DayView({ view, startDay, today }: { view: DayViewData; startDay: string; today: string }) {
+export function DayView({
+  view,
+  startDay,
+  today,
+  children,
+}: {
+  view: DayViewData;
+  startDay: string;
+  today: string;
+  children?: React.ReactNode;
+}) {
   const prev = addDays(view.day, -1);
   const next = addDays(view.day, 1);
   const prevHref = prev >= startDay ? `/day/${prev}` : null;
@@ -22,6 +32,10 @@ export function DayView({ view, startDay, today }: { view: DayViewData; startDay
       {!view.isToday && <p className="-mt-2 mb-4 text-sm text-muted">Read-only.</p>}
 
       <ScoreBlock score={view.score} label={view.isToday ? "Score so far" : "Score"} />
+      <p className="-mt-5 mb-6 text-sm text-muted">
+        Focus {view.focusMinutes} of {view.focusTarget} min. Focus Span {view.focusSpan} min.
+      </p>
+      {children}
 
       <section aria-labelledby="nn">
         <h2 id="nn" className="mb-1 text-sm uppercase tracking-widest text-muted">

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "npm --prefix web run dev",
-    "test": "npm --prefix web test",
+    "test": "npm --prefix web test && npm --prefix extension test",
     "test:sql": "supabase/tests/run.sh",
     "check": "npm --prefix web run typecheck && npm --prefix web run lint && npm --prefix web test"
   }

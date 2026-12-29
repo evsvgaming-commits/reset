@@ -2,8 +2,8 @@
 
 A personal app for cutting short-form video and compulsive texting, and for rebuilding attention span.
 
-- `web/`: Next.js app (Today, rules, score; later focus sessions, urges, program, reviews). Installable on a phone.
-- `extension/`: Chrome and Edge blocker controlled by the app (arrives in phase 3).
+- `web/`: Next.js app (Today, rules, score; focus sessions, urges; later program, reviews). Installable on a phone.
+- `extension/`: Chrome and Edge blocker controlled by the app.
 - `supabase/`: database migrations and SQL tests.
 
 ## Run the web app locally
@@ -38,30 +38,43 @@ cd web && npm test            # unit tests for score, time windows, day boundari
 supabase/tests/run.sh         # SQL tests (needs Postgres 16 installed locally; does not touch Supabase)
 ```
 
-## Load the extension unpacked (from phase 3)
+## Load the extension
 
-The extension is one folder that works in both browsers. No build step.
+One folder, no build step. It works in Chrome and Edge. Set up every browser you use on the laptop.
+
+### Get the folder
+
+On GitHub, open https://github.com/evsvgaming-commits/reset, click **Code > Download ZIP**, and unzip it somewhere permanent
+(for example `Documents\reset`). The browser loads the extension from that folder every time, so do not move or delete it.
+Or use git: `git clone https://github.com/evsvgaming-commits/reset.git`.
 
 ### Chrome
 
-1. Get the code on your laptop: `git clone https://github.com/evsvgaming-commits/reset.git` (or `git pull` if you have it).
-2. Open `chrome://extensions`.
-3. Turn on **Developer mode** (top right).
-4. Click **Load unpacked** and pick the `reset/extension` folder.
-5. Click **Details** on Reset and turn on **Allow in Incognito**.
-6. Pin it: puzzle-piece icon > pin Reset.
-7. Open the Reset web app > Settings > Paired browsers > **Pair a browser**. Type the 8-character code into the extension popup within 10 minutes.
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick the `extension` folder inside the one you unzipped.
+4. Click **Details** on Reset Blocker and turn on **Allow in Incognito**.
+5. Click the puzzle-piece icon in the toolbar and pin Reset Blocker.
 
 ### Edge
 
-1. Same code folder as above.
-2. Open `edge://extensions`.
-3. Turn on **Developer mode** (left sidebar).
-4. Click **Load unpacked** and pick the `reset/extension` folder.
-5. Click **Details** on Reset and turn on **Allow in InPrivate**.
-6. Pair it the same way as in Chrome (each browser gets its own code).
+1. Open `edge://extensions`.
+2. Turn on **Developer mode** (left side).
+3. Click **Load unpacked** and pick the same `extension` folder.
+4. Click **Details** on Reset Blocker and turn on **Allow in InPrivate**.
+5. Click the puzzle-piece icon and pin Reset Blocker.
 
-### Updating the extension
+### Pair
 
-After `git pull`, go to `chrome://extensions` or `edge://extensions` and click the reload arrow on Reset.
-Pairing survives reloads.
+1. In that same browser, open the Reset web app, go to **Settings > Paired browsers** and click **Pair a browser**.
+2. Click the Reset Blocker icon, type the 8-character code, and click **Pair**. It says "Paired. Nothing blocked."
+3. Each browser needs its own code. A code works once and lasts 10 minutes.
+
+### Update
+
+Replace the files in the same folder (or `git pull`), then click the reload arrow on Reset Blocker in
+`chrome://extensions` or `edge://extensions`. It stays paired. Reload any open Reset tab.
+
+### Not covered
+
+Firefox and other browsers, other Chrome or Edge profiles, and the Discord and WhatsApp desktop apps.

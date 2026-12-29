@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Reset Blocker",
+  "version": "1.0.0",
+  "description": "Blocks the scroll and messaging lists while a Reset session is running.",
+  "minimum_chrome_version": "120",
+  "permissions": ["alarms", "declarativeNetRequest", "scripting", "storage", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup/popup.html", "default_title": "Reset" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.vercel.app/*", "http://localhost/*"],
+      "js": ["content/app-bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*.youtube.com/*"],
+      "js": ["content/youtube.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [{ "resources": ["block/block.html"], "matches": ["<all_urls>"] }]
+}

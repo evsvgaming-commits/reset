@@ -8,6 +8,7 @@ const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "Reset",
   description: "Rules, focus sessions and urges. Nothing else.",
+  other: { "reset-app": "1" }, // the extension answers only on pages with this marker
   appleWebApp: { capable: true, title: "Reset", statusBarStyle: "black" },
 };
 

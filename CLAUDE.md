@@ -9,11 +9,16 @@ Owner is the only user. Timezone America/New_York; a "day" is the local calendar
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Auth, Today, discipline tracker, score | Done |
-| 2 | Focus sessions + ladder, baseline, Focus Span | Next |
-| 3 | Extension blocking tied to focus sessions, pairing | |
-| 4 | Urge button + block page | |
-| 5 | Reset program, messaging window, slips + debrief | |
+| 2 | Focus sessions + ladder, baseline, Focus Span | Done |
+| 3 | Extension blocking tied to focus sessions, pairing | Done |
+| 4 | Urge button + block page | Done |
+| 5 | Reset program, messaging window, slips + debrief | Next |
 | 6 | Evening/weekly reviews, charts, PWA install, Vercel deploy | |
+
+Deployed on Vercel from `main` (root directory `web`). Apply new migrations to Supabase before pushing code that needs them.
+The owner has a real account on the live project: never test against it, use the local stack below.
+
+Left for later: the Focus Span line (`spanSeries` is ready) and urge charts in phase 6; "Gave in" becomes a slip in phase 5.
 
 Work one phase at a time. After each: run it, unit-test the pure logic, commit, tell the owner how to try it, wait for go-ahead.
 
@@ -23,8 +28,13 @@ Work one phase at a time. After each: run it, unit-test the pure logic, commit, 
 cd web && npm run dev          # http://localhost:3000 (needs web/.env.local)
 cd web && npm test             # vitest: pure domain logic in web/lib/domain
 cd web && npm run typecheck && npm run lint
+cd extension && npm test       # node --test: extension/lib/blocking.js
 supabase/tests/run.sh          # SQL tests on a throwaway local Postgres 16 with a stub auth schema
+POSTGREST=/path/to/postgrest supabase/tests/local/up.sh   # local stand-in for Supabase; header explains use
 ```
+
+End to end: run `up.sh`, start the app against it, and load a copy of `extension/` whose `config.js` points at
+`http://localhost:54321` with Playwright (`launchPersistentContext`, `channel: "chromium"`, `--load-extension`).
 
 In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supabase through the egress proxy
 (for example `NODE_USE_ENV_PROXY=1 npx next dev`). Not needed on a normal machine.
@@ -40,7 +50,7 @@ In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supaba
 
 - **Reads**: server components query tables with the user's session; RLS allows `SELECT` of own rows only.
 - **Writes**: only through `SECURITY DEFINER` SQL functions in `public` (called via `supabase.rpc` from server actions in
-  `web/app/(app)/actions.ts`). Tables grant no insert/update/delete to `anon`/`authenticated`. Functions take the time
+  `web/app/(app)/actions.ts`). The extension calls `ext_*` functions directly as `anon` with a device token. Tables grant no insert/update/delete to `anon`/`authenticated`. Functions take the time
   from the server clock in the user's timezone, which is what makes "no backfilling" and time windows enforceable.
   Helpers live in schema `private` (not exposed). Raise user-facing messages with `raise exception '...'` (SQLSTATE P0001);
   actions show P0001 messages verbatim and hide everything else.
@@ -54,7 +64,22 @@ In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supaba
   `session` (auto-completed by a clean session with that tag and minimum length; never by hand), `manual`.
   Undo is allowed only for a manual check made today while the rule is still checkable.
 
+- **Sessions**: `private.end_session` is the only place a session ends; it moves the ladder and completes session rules.
+  `private.settle` closes sessions whose time ran out; it runs on every page load and extension check-in.
+- **Blocking** (`extension/lib/blocking.js`): the most specific list entry governs a URL (longer host, then longer path).
+  Redirect rules persist while the service worker sleeps; `webNavigation` events catch in-page URL changes. State is in
+  `chrome.storage.local`, refreshed every 30 s and whenever the app pings. Offline: keeps the last state.
+- **App to extension**: the page posts `{resetApp: "ping"}`; `content/app-bridge.js` answers only on `*.vercel.app` and
+  localhost pages with `<meta name="reset-app">`. A custom domain must be added to `manifest.json` and `background.js`.
+- The urge flow exists twice, in `web/components/urge-flow.tsx` and `extension/block/block.js`. Keep them in step.
+
 ## Decisions made with the owner (keep)
+
+- Sessions on a computer cannot start unless the paired blocker answers. Phones run a plain timer (by user agent).
+- A failed session longer than the rung still counts as a fail at the rung. The baseline cannot fail; it is capped at 3 h.
+- Three lists: scroll, messaging, and "sessions only" (all of YouTube). Lists change immediately, not from tomorrow, but
+  nothing can be removed and no browser unpaired while a session is blocking.
+- Tabs already open when a session starts are replaced and not counted. Reloading the block page is not an attempt.
 
 - Ladder rung is a floor: start any ladder length at or above the rung; a longer clean session counts as a clean rep at the
   rung. SAT block needs the configured minimum (45) regardless of rung.

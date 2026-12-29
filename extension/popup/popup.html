@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Reset</title>
+<link rel="stylesheet" href="../ui.css">
+<style>body { width: 320px; padding: 16px; font-size: 16px; } body > * + * { margin-top: 12px; }</style>
+<p class="brand">RESET</p>
+<form id="pair" hidden>
+  <label for="code">Pairing code</label>
+  <p class="muted" style="font-size:14px">Reset web app, Settings, Pair a browser.</p>
+  <input id="code" class="mono" autocomplete="off" spellcheck="false" maxlength="9" required style="margin:8px 0;text-transform:uppercase;letter-spacing:.15em">
+  <button class="primary">Pair</button>
+</form>
+<div id="status" hidden></div>
+<p id="incognito" class="muted" style="font-size:14px" hidden>Private windows are not covered. Open this extension's details and allow it there.</p>
+<p id="error" class="accent" role="alert"></p>
+<script type="module" src="popup.js"></script>
+</html>

@@ -5,7 +5,10 @@ import {
   type Checkin, type RuleStatus, type RuleVersion, canCheck, canUncheck, describeRule,
   ruleStatus, rulesForDay, versionOn, windowOf,
 } from "@/lib/domain/rules";
+import { type FocusSession, focusMinutesOn, focusSpan } from "@/lib/domain/focus";
+import type { LadderState } from "@/lib/domain/ladder";
 import { dailyScore, type Score } from "@/lib/domain/score";
+import type { Urge } from "@/lib/domain/urges";
 import {
   type DateStr, DEFAULT_TZ, addDays, formatLocalTime, formatMinutes, localDate, localMinutes,
 } from "@/lib/domain/time";
@@ -33,6 +36,9 @@ export async function loadBase(): Promise<Base> {
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;
   if (!userId) redirect("/login");
+
+  // Closes a session whose time ran out while no page was open.
+  await supabase.rpc("settle_sessions");
 
   const [settings, sv, rules, rv] = await Promise.all([
     supabase.from("settings").select("timezone,start_day").single(),
@@ -76,14 +82,15 @@ export interface DayView {
   score: Score;
   focusMinutes: number;
   focusTarget: number;
+  focusSpan: number;
 }
 
 export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("checkins")
-    .select("rule_id,day,checked_at,source")
-    .eq("day", day);
+  const [{ data, error }, sessions] = await Promise.all([
+    supabase.from("checkins").select("rule_id,day,checked_at,source").eq("day", day),
+    loadSessions(addDays(day, -6), day),
+  ]);
   if (error) throw new Error(error.message);
   const checkins = new Map((data as Checkin[]).map((c) => [c.rule_id, c]));
 
@@ -107,7 +114,7 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
   });
 
   const target = versionOn(base.settingsVersions, day)?.focus_target_minutes ?? 90;
-  const focusMinutes = 0; // Phase 2: clean focus minutes for the day.
+  const focusMinutes = focusMinutesOn(sessions, day);
   const clean = true; // Phase 5: no slips that day.
   const reviewDone = false; // Phase 6: evening review.
   const score = dailyScore({
@@ -119,7 +126,10 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
     reviewDone,
   });
 
-  return { day, isToday: day === base.today, rows, score, focusMinutes, focusTarget: target };
+  return {
+    day, isToday: day === base.today, rows, score, focusMinutes, focusTarget: target,
+    focusSpan: focusSpan(sessions, day),
+  };
 }
 
 function statusText(status: RuleStatus, v: RuleVersion, c: Checkin | null, tz: string): string {
@@ -139,4 +149,115 @@ function statusText(status: RuleStatus, v: RuleVersion, c: Checkin | null, tz: s
 
 export function tomorrowOf(base: Base): DateStr {
   return addDays(base.today, 1);
+}
+
+// ---------------------------------------------------------------- focus
+
+const SESSION_COLUMNS =
+  "id,kind,tag,origin,rung_minutes,planned_minutes,started_at,planned_end,block_until,ended_at,status,fail_reason,blocked_hits,day,minutes";
+
+/** Sessions started between two local days, inclusive. */
+export async function loadSessions(from: DateStr, to: DateStr): Promise<FocusSession[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("focus_sessions")
+    .select(SESSION_COLUMNS)
+    .gte("day", from)
+    .lte("day", to)
+    .order("started_at");
+  if (error) throw new Error(error.message);
+  return data as FocusSession[];
+}
+
+export interface FocusView {
+  serverNow: number;
+  running: FocusSession | null;
+  shown: { session: FocusSession; hosts: string[] } | null; // the result being looked at
+  ladder: (LadderState & { baseline_minutes: number }) | null; // null until the baseline is done
+  span: number;
+  blockingUntil: string | null; // a failed session that still blocks
+}
+
+export async function loadFocus(base: Base, showId: string | null): Promise<FocusView> {
+  const supabase = await createClient();
+  const [ladder, sessions, running, shown] = await Promise.all([
+    supabase.from("ladder_state").select("rung,clean_streak,fail_streak,baseline_minutes").maybeSingle(),
+    loadSessions(addDays(base.today, -6), base.today),
+    supabase.from("focus_sessions").select(SESSION_COLUMNS).eq("status", "running").maybeSingle(),
+    showId
+      ? supabase.from("focus_sessions").select(`${SESSION_COLUMNS},urges(host)`).eq("id", showId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  for (const r of [ladder, running, shown]) if (r.error) throw new Error(r.error.message);
+  const serverNow = Date.now();
+  const holding = sessions
+    .filter((s) => s.status === "failed" && s.block_until && Date.parse(s.block_until) > serverNow)
+    .map((s) => s.block_until!)
+    .sort();
+  const row = shown.data as unknown as (FocusSession & { urges: { host: string | null }[] }) | null;
+  return {
+    serverNow,
+    running: running.data as FocusSession | null,
+    shown: row && { session: row, hosts: row.urges.flatMap((u) => (u.host ? [u.host] : [])) },
+    ladder: ladder.data,
+    span: focusSpan(sessions, base.today),
+    blockingUntil: holding.at(-1) ?? null,
+  };
+}
+
+// ---------------------------------------------------------------- urges and lists
+
+export async function loadUrges(from: DateStr): Promise<Urge[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("urges")
+    .select("created_at,day,source,host,trigger,result")
+    .gte("day", from)
+    .order("created_at");
+  if (error) throw new Error(error.message);
+  return data as Urge[];
+}
+
+export interface Labelled {
+  id: string;
+  label: string;
+}
+
+export async function loadReplacements(): Promise<Labelled[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("replacements").select("id,label").order("position").order("created_at");
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export interface BlockEntry {
+  id: string;
+  list: "scroll" | "messaging" | "focus";
+  host: string;
+  path: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  minutesAgo: number;
+  incognito: boolean | null;
+}
+
+export async function loadBlocker(): Promise<{ entries: BlockEntry[]; devices: Device[] }> {
+  const supabase = await createClient();
+  const [entries, devices] = await Promise.all([
+    supabase.from("block_entries").select("id,list,host,path").order("host").order("path"),
+    supabase.from("devices").select("id,name,last_seen_at,incognito").is("revoked_at", null).order("created_at"),
+  ]);
+  for (const r of [entries, devices]) if (r.error) throw new Error(r.error.message);
+  return {
+    entries: (entries.data ?? []) as BlockEntry[],
+    devices: (devices.data ?? []).map((d) => ({
+      id: d.id,
+      name: d.name,
+      incognito: d.incognito,
+      minutesAgo: Math.max(0, Math.floor((Date.now() - Date.parse(d.last_seen_at)) / 60_000)),
+    })),
+  };
 }

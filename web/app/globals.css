@@ -42,3 +42,24 @@ textarea {
 input[type="time"]::-webkit-calendar-picker-indicator {
   filter: invert(1);
 }
+
+/* Urge delay: 4 s in, 6 s out. */
+.pacer {
+  animation: breathe 10s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(0.45);
+  }
+  40% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pacer {
+    animation: none;
+  }
+}

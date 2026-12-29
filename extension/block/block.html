@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Blocked. Reset</title>
+<link rel="stylesheet" href="../ui.css">
+<style>
+  main { max-width: 480px; margin: 0 auto; padding: 48px 16px; }
+  h1 { font-size: 32px; line-height: 1.15; margin: 32px 0 8px; }
+  #time { font-size: 72px; font-weight: 700; line-height: 1; margin: 16px 0 8px; }
+  #flow { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 24px; }
+  h2 { font-size: 22px; margin-bottom: 16px; }
+  .grid { display: grid; gap: 8px; }
+  .two { grid-template-columns: 1fr 1fr; }
+  .pacer { height: 220px; display: grid; place-items: center; }
+  .ring { grid-area: 1 / 1; width: 200px; height: 200px; border: 2px solid var(--accent); border-radius: 50%; animation: breathe 10s ease-in-out infinite; }
+  .count { grid-area: 1 / 1; font-size: 32px; }
+  @keyframes breathe { 0%, 100% { transform: scale(.45); } 40% { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
+</style>
+<main>
+  <p class="brand">RESET</p>
+  <h1 id="site">Blocked.</h1>
+  <p id="what"></p>
+  <p id="time" class="mono" hidden></p>
+  <p id="attempts" class="accent" role="status"></p>
+  <section id="flow" aria-live="polite" hidden></section>
+</main>
+<script type="module" src="block.js"></script>
+</html>
