@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Reset Blocker",
-  "version": "1.1.0",
+  "version": "1.1.1",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "description": "Blocks the scroll and messaging lists during Reset sessions and programs.",
   "minimum_chrome_version": "120",
   "permissions": ["alarms", "declarativeNetRequest", "scripting", "storage", "webNavigation"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup/popup.html", "default_title": "Reset" },
+  "action": { "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }, "default_popup": "popup/popup.html", "default_title": "Reset" },
   "content_scripts": [
     {
       "matches": ["https://*.vercel.app/*", "http://localhost/*"],

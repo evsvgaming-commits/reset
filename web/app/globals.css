@@ -9,6 +9,13 @@
   --color-raise: #111111;
   --color-accent: #ffb000;
   --color-on-accent: #000000;
+  /* The accent, darker: large fills on black. Score ramp, low to high. */
+  --color-chart: #cc8c00;
+  --color-heat-0: #2b1e00;
+  --color-heat-1: #573c00;
+  --color-heat-2: #8a5f00;
+  --color-heat-3: #cc8c00;
+  --color-heat-4: #ffb000;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }

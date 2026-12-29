@@ -9,9 +9,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/" className="font-bold tracking-[0.2em]">
           RESET
         </Link>
-        <nav className="flex gap-5 text-muted">
+        <nav className="flex gap-4 text-sm text-muted">
           <Link href="/" className="hover:text-fg">Today</Link>
           <Link href="/program" className="hover:text-fg">Program</Link>
+          <Link href="/stats" className="hover:text-fg">Stats</Link>
           <Link href="/settings" className="hover:text-fg">Settings</Link>
         </nav>
       </header>

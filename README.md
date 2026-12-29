@@ -2,7 +2,7 @@
 
 A personal app for cutting short-form video and compulsive texting, and for rebuilding attention span.
 
-- `web/`: Next.js app (Today, rules, score; focus sessions, urges, program; later reviews). Installable on a phone.
+- `web/`: Next.js app (Today, rules, score; focus sessions, urges, program, reviews, stats). Installable on a phone.
 - `extension/`: Chrome and Edge blocker controlled by the app.
 - `supabase/`: database migrations and SQL tests.
 
@@ -30,6 +30,15 @@ The first sign-up creates the only account. After that the database refuses ever
    and add `http://localhost:3000/auth/callback` and your Vercel URL + `/auth/callback` under Authentication > URL Configuration > Redirect URLs.
 2. Open the app, create the account with your email and a password of 10+ characters.
 3. In Authentication > Sign In / Providers, turn off **Allow new users to sign up**. (The database trigger already blocks them; this is a second lock.)
+
+## Put it on your phone
+
+Open the Vercel address and sign in, then:
+
+- **iPhone (Safari):** Share > **Add to Home Screen**.
+- **Android (Chrome):** menu > **Add to Home screen** > **Install**.
+
+It opens full screen. It needs a connection.
 
 ## Tests
 

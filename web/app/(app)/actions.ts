@@ -182,6 +182,32 @@ export async function reportBlockerMissing(deviceId: string): Promise<boolean> {
   return true;
 }
 
+// ---------------------------------------------------------------- reviews
+
+export type ReviewState = { error?: string; values?: Record<string, string> };
+
+async function saveReview(fn: string, args: Record<string, unknown>, form: FormData): Promise<ReviewState> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(fn, args);
+  if (error) {
+    const values = Object.fromEntries([...form].filter((e): e is [string, string] => typeof e[1] === "string"));
+    return { error: message(error), values };
+  }
+  redirect("/");
+}
+
+export async function saveEveningReview(day: string, _prev: ReviewState, form: FormData): Promise<ReviewState> {
+  return saveReview(
+    "save_evening_review",
+    { p_day: day, p_line: form.get("line"), p_tag: form.get("tag") || null, p_time: form.get("time") || null },
+    form,
+  );
+}
+
+export async function saveWeeklyReview(week: string, _prev: ReviewState, form: FormData): Promise<ReviewState> {
+  return saveReview("save_weekly_review", { p_week_start: week, p_change: form.get("change") }, form);
+}
+
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();

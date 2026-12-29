@@ -19,13 +19,16 @@ export interface FocusSession {
   minutes: number | null; // counts only when clean
 }
 
+/** The part of a session that counting needs. */
+export type Counted = Pick<FocusSession, "status" | "day" | "minutes">;
+
 /** Clean minutes on a day (the baseline counts). */
-export function focusMinutesOn(sessions: FocusSession[], day: DateStr): number {
+export function focusMinutesOn(sessions: Counted[], day: DateStr): number {
   return sessions.reduce((sum, s) => (s.day === day && s.status === "clean" ? sum + (s.minutes ?? 0) : sum), 0);
 }
 
 /** Focus Span: longest clean session in the 7 days ending on `day`. */
-export function focusSpan(sessions: FocusSession[], day: DateStr): number {
+export function focusSpan(sessions: Counted[], day: DateStr): number {
   const from = addDays(day, -6);
   return sessions.reduce(
     (max, s) => (s.status === "clean" && s.day >= from && s.day <= day ? Math.max(max, s.minutes ?? 0) : max),
@@ -34,7 +37,7 @@ export function focusSpan(sessions: FocusSession[], day: DateStr): number {
 }
 
 /** Focus Span for every day from the baseline to `today`. Empty before the baseline. */
-export function spanSeries(sessions: FocusSession[], today: DateStr): { day: DateStr; minutes: number }[] {
+export function spanSeries(sessions: Counted[], today: DateStr): { day: DateStr; minutes: number }[] {
   const first = sessions.filter((s) => s.status === "clean").map((s) => s.day).sort()[0];
   if (!first) return [];
   const out = [];

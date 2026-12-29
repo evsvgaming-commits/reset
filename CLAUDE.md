@@ -13,12 +13,12 @@ Owner is the only user. Timezone America/New_York; a "day" is the local calendar
 | 3 | Extension blocking tied to focus sessions, pairing | Done |
 | 4 | Urge button + block page | Done |
 | 5 | Reset program, messaging window, slips + debrief | Done |
-| 6 | Evening/weekly reviews, charts, PWA install (icons, manifest) | Next |
+| 6 | Evening/weekly reviews, charts, PWA install (icons, manifest) | Done |
 
 Deployed on Vercel from `main` (root directory `web`). Apply new migrations to Supabase before pushing code that needs them.
 The owner has a real account on the live project: never test against it, use the local stack below.
 
-Left for later: the Focus Span line (`spanSeries` is ready) and urge charts in phase 6.
+All six phases of v1 are built. Not in v1: other users, social, AI chat, push notifications, native apps, payments.
 
 Work one phase at a time. After each: run it, unit-test the pure logic, commit, tell the owner how to try it, wait for go-ahead.
 
@@ -78,12 +78,21 @@ In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supaba
 - **Debrief gate**: `loadBase()` redirects to `/debrief` while any slip has no debrief. Only `/debrief` and a running timer
   use `gate: false`.
 - `start_program` requires extension 1.1.0 or newer. If a later version changes how blocking works, raise that check.
+- **Reviews**: `web/lib/domain/reviews.ts` and `private.reviewable_week` decide which week is open. `loadScores` recomputes
+  scores for a range with the same `dailyScore` as the day pages; nothing about scores is stored.
+- **Charts** (`web/components/charts`): fills use `--color-chart`, the accent darkened to pass the contrast and lightness
+  checks on black. The score grid uses the `--color-heat-*` ramp. After changing `@theme` tokens, delete `web/.next` if the
+  dev server keeps the old ones.
+- Icons: `web/app/icon.svg` is the source for `web/public/icons`, `web/app/apple-icon.png` and `extension/icons`. There is no
+  service worker, so the app needs a connection.
 - The urge flow exists twice, in `web/components/urge-flow.tsx` and `extension/block/block.js`. Keep them in step.
 
 ## Decisions made with the owner (keep)
 
 - Sessions on a computer cannot start unless the paired blocker answers. Phones run a plain timer (by user agent).
 - A failed session longer than the rung still counts as a fail at the rung. The baseline cannot fail; it is capped at 3 h.
+- Evening review is for today only and editable until midnight. A weekly review stays open until the next one opens.
+  Its change shows on Today; last night's first block shows on Today and is preselected on the focus screen.
 - Day 1 is the day the program starts, and blocking starts at once. A slip counts at any time, also outside a program;
   blocker slips only happen during one. One debrief covers all open slips.
 - Ending early can be taken back before midnight; the slip stays.

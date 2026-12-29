@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { FocusSetup } from "@/components/focus-setup";
 import { FocusTimer } from "@/components/focus-timer";
 import { SyncBlocker } from "@/components/sync-blocker";
-import { loadBase, loadFocus } from "@/lib/data";
+import { loadBase, loadFocus, loadReviews } from "@/lib/data";
 import { resultLines } from "@/lib/domain/focus";
 import { allowedLengths, ladderLine } from "@/lib/domain/ladder";
 import { tagLabel } from "@/lib/domain/rules";
@@ -74,6 +74,7 @@ export default async function FocusPage({ searchParams }: PageProps<"/focus">) {
     );
   }
 
+  const { lastNight } = await loadReviews(base);
   return (
     <>
       <h1 className="text-2xl font-bold">{view.ladder ? "Focus" : "Baseline"}</h1>
@@ -91,7 +92,7 @@ export default async function FocusPage({ searchParams }: PageProps<"/focus">) {
       <FocusSetup
         lengths={view.ladder ? allowedLengths(view.ladder.rung) : null}
         origin={await requestOrigin()}
-        defaultTag="homework"
+        defaultTag={lastNight?.block_tag ?? "homework"}
       />
     </>
   );

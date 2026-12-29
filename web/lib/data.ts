@@ -2,12 +2,13 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
-  type Checkin, type RuleStatus, type RuleVersion, canCheck, canUncheck, describeRule,
+  type Checkin, type RuleStatus, type RuleVersion, type SessionTag, canCheck, canUncheck, describeRule,
   ruleStatus, rulesForDay, versionOn, windowOf,
 } from "@/lib/domain/rules";
-import { type FocusSession, focusMinutesOn, focusSpan } from "@/lib/domain/focus";
+import { type Counted, type FocusSession, focusMinutesOn, focusSpan } from "@/lib/domain/focus";
 import type { LadderState } from "@/lib/domain/ladder";
 import type { Program, Slip } from "@/lib/domain/program";
+import { type DayScore, REVIEW_OPENS, reviewableWeek } from "@/lib/domain/reviews";
 import { dailyScore, type Score } from "@/lib/domain/score";
 import type { Urge } from "@/lib/domain/urges";
 import {
@@ -115,11 +116,13 @@ export interface DayView {
 
 export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
   const supabase = await createClient();
-  const [{ data, error }, sessions] = await Promise.all([
+  const [{ data, error }, sessions, review] = await Promise.all([
     supabase.from("checkins").select("rule_id,day,checked_at,source").eq("day", day),
     loadSessions(addDays(day, -6), day),
+    supabase.from("evening_reviews").select("day").eq("day", day),
   ]);
   if (error) throw new Error(error.message);
+  if (review.error) throw new Error(review.error.message);
   const checkins = new Map((data as Checkin[]).map((c) => [c.rule_id, c]));
 
   const active = rulesForDay(base.versions, day, base.order);
@@ -141,17 +144,16 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
     };
   });
 
-  const target = versionOn(base.settingsVersions, day)?.focus_target_minutes ?? 90;
+  const target = focusTargetOn(base, day);
   const focusMinutes = focusMinutesOn(sessions, day);
   const clean = !base.slipDays.has(day);
-  const reviewDone = false; // Phase 6: evening review.
   const score = dailyScore({
     rulesActive: rows.length,
     rulesDone: rows.filter((r) => r.status === "done").length,
     focusMinutes,
     focusTarget: target,
     clean,
-    reviewDone,
+    reviewDone: review.data!.length > 0,
   });
 
   return {
@@ -159,6 +161,40 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
     focusSpan: focusSpan(sessions, day),
     slipped: !clean,
   };
+}
+
+function focusTargetOn(base: Base, day: DateStr): number {
+  return versionOn(base.settingsVersions, day)?.focus_target_minutes ?? 90;
+}
+
+/** Daily scores between two days, from the first day of the account up to today. */
+export async function loadScores(base: Base, from: DateStr, to: DateStr): Promise<DayScore[]> {
+  const first = from < base.startDay ? base.startDay : from;
+  const last = to > base.today ? base.today : to;
+  if (first > last) return [];
+  const supabase = await createClient();
+  const [checkins, sessions, reviews] = await Promise.all([
+    supabase.from("checkins").select("rule_id,day").gte("day", first).lte("day", last),
+    loadSessions(first, last),
+    supabase.from("evening_reviews").select("day").gte("day", first).lte("day", last),
+  ]);
+  for (const r of [checkins, reviews]) if (r.error) throw new Error(r.error.message);
+  const done = new Set(checkins.data!.map((c) => `${c.day} ${c.rule_id}`));
+  const reviewed = new Set(reviews.data!.map((r) => r.day as DateStr));
+  const out: DayScore[] = [];
+  for (let day = first; day <= last; day = addDays(day, 1)) {
+    const active = rulesForDay(base.versions, day);
+    const { total } = dailyScore({
+      rulesActive: active.length,
+      rulesDone: active.filter((v) => done.has(`${day} ${v.rule_id}`)).length,
+      focusMinutes: focusMinutesOn(sessions, day),
+      focusTarget: focusTargetOn(base, day),
+      clean: !base.slipDays.has(day),
+      reviewDone: reviewed.has(day),
+    });
+    out.push({ day, total });
+  }
+  return out;
 }
 
 function statusText(status: RuleStatus, v: RuleVersion, c: Checkin | null, tz: string): string {
@@ -196,6 +232,24 @@ export async function loadSessions(from: DateStr, to: DateStr): Promise<FocusSes
     .order("started_at");
   if (error) throw new Error(error.message);
   return data as FocusSession[];
+}
+
+/** Every clean session since the baseline, only what the Focus Span needs. */
+export async function loadCleanSessions(): Promise<Counted[]> {
+  const supabase = await createClient();
+  const out: Counted[] = [];
+  const page = 1000; // the API returns at most this many rows at a time
+  for (let from = 0; ; from += page) {
+    const { data, error } = await supabase
+      .from("focus_sessions")
+      .select("status,day,minutes")
+      .eq("status", "clean")
+      .order("started_at")
+      .range(from, from + page - 1);
+    if (error) throw new Error(error.message);
+    out.push(...(data as Counted[]));
+    if (data.length < page) return out;
+  }
 }
 
 export interface FocusView {
@@ -333,4 +387,42 @@ export async function loadSlips(limit: number): Promise<SlipWithHost[]> {
   return (data as unknown as (SlipWithHost & { urges: { host: string | null; trigger: string | null } | null })[]).map(
     ({ urges, ...s }) => ({ ...s, host: urges?.host ?? null, trigger: s.trigger ?? urges?.trigger ?? null }),
   );
+}
+
+// ---------------------------------------------------------------- reviews
+
+export interface EveningReview {
+  day: DateStr;
+  line: string;
+  block_tag: SessionTag;
+  block_time: string;
+}
+
+export interface Reviews {
+  eveningOpen: boolean; // 18:00 or later
+  tonight: EveningReview | null;
+  lastNight: EveningReview | null; // holds today's first block
+  week: DateStr | null; // Monday of the week that can be reviewed; null before the first one opens
+  weekChange: string | null; // the change written for that week
+  previousChange: string | null; // the one before it
+}
+
+export async function loadReviews(base: Base): Promise<Reviews> {
+  const supabase = await createClient();
+  const week = reviewableWeek(base.today, base.nowMinutes);
+  const [evening, weekly] = await Promise.all([
+    supabase.from("evening_reviews").select("day,line,block_tag,block_time").gte("day", addDays(base.today, -1)),
+    supabase.from("weekly_reviews").select("week_start,change").gte("week_start", addDays(week, -7)),
+  ]);
+  for (const r of [evening, weekly]) if (r.error) throw new Error(r.error.message);
+  const on = (day: DateStr) => (evening.data as EveningReview[]).find((r) => r.day === day) ?? null;
+  const change = (monday: DateStr) => (weekly.data!.find((r) => r.week_start === monday)?.change as string) ?? null;
+  return {
+    eveningOpen: base.nowMinutes >= REVIEW_OPENS,
+    tonight: on(base.today),
+    lastNight: on(addDays(base.today, -1)),
+    week: addDays(week, 6) >= base.startDay ? week : null,
+    weekChange: change(week),
+    previousChange: change(addDays(week, -7)),
+  };
 }
