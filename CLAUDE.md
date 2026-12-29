@@ -12,13 +12,13 @@ Owner is the only user. Timezone America/New_York; a "day" is the local calendar
 | 2 | Focus sessions + ladder, baseline, Focus Span | Done |
 | 3 | Extension blocking tied to focus sessions, pairing | Done |
 | 4 | Urge button + block page | Done |
-| 5 | Reset program, messaging window, slips + debrief | Next |
-| 6 | Evening/weekly reviews, charts, PWA install, Vercel deploy | |
+| 5 | Reset program, messaging window, slips + debrief | Done |
+| 6 | Evening/weekly reviews, charts, PWA install (icons, manifest) | Next |
 
 Deployed on Vercel from `main` (root directory `web`). Apply new migrations to Supabase before pushing code that needs them.
 The owner has a real account on the live project: never test against it, use the local stack below.
 
-Left for later: the Focus Span line (`spanSeries` is ready) and urge charts in phase 6; "Gave in" becomes a slip in phase 5.
+Left for later: the Focus Span line (`spanSeries` is ready) and urge charts in phase 6.
 
 Work one phase at a time. After each: run it, unit-test the pure logic, commit, tell the owner how to try it, wait for go-ahead.
 
@@ -71,12 +71,27 @@ In the Claude cloud container, Node needs `NODE_USE_ENV_PROXY=1` to reach Supaba
   `chrome.storage.local`, refreshed every 30 s and whenever the app pings. Offline: keeps the last state.
 - **App to extension**: the page posts `{resetApp: "ping"}`; `content/app-bridge.js` answers only on `*.vercel.app` and
   localhost pages with `<meta name="reset-app">`. A custom domain must be added to `manifest.json` and `background.js`.
+- **Program**: `private.settle_program` finishes or ends it; it runs inside `private.settle`. Banked days are computed from
+  `slips`, never stored. TS mirror: `web/lib/domain/program.ts`.
+- **Lock**: every function that can loosen something checks `private.in_program` and calls `private.refuse_loosening()`.
+  A new setting that affects blocking or scoring needs the same check. The UI only hides buttons; SQL decides.
+- **Debrief gate**: `loadBase()` redirects to `/debrief` while any slip has no debrief. Only `/debrief` and a running timer
+  use `gate: false`.
+- `start_program` requires extension 1.1.0 or newer. If a later version changes how blocking works, raise that check.
 - The urge flow exists twice, in `web/components/urge-flow.tsx` and `extension/block/block.js`. Keep them in step.
 
 ## Decisions made with the owner (keep)
 
 - Sessions on a computer cannot start unless the paired blocker answers. Phones run a plain timer (by user agent).
 - A failed session longer than the rung still counts as a fail at the rung. The baseline cannot fail; it is capped at 3 h.
+- Day 1 is the day the program starts, and blocking starts at once. A slip counts at any time, also outside a program;
+  blocker slips only happen during one. One debrief covers all open slips.
+- Ending early can be taken back before midnight; the slip stays.
+- "Blocker is off" is only held against a browser where the extension answered before (`localStorage` `reset-device`), so a
+  school or borrowed computer is not a slip. It costs one slip a day per browser. With no paired browser left, every day is
+  a slip, also days the app was not opened.
+- During a program a rule keeps its name and type; days can be added, windows narrowed, minimums raised. New rules and sites
+  can be added. A change made during the program can be dropped before it starts.
 - Three lists: scroll, messaging, and "sessions only" (all of YouTube). Lists change immediately, not from tomorrow, but
   nothing can be removed and no browser unpaired while a session is blocking.
 - Tabs already open when a session starts are replaced and not counted. Reloading the block page is not an attempt.

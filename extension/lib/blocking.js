@@ -1,6 +1,8 @@
 // Pure blocking logic. No chrome.* here, so it runs under `node --test`.
 //
-// state = { offset, lists: [{ list, host, path }], session: { kind, status, started_at, ends_at, block_until } | null }
+// state = { offset, lists: [{ list, host, path }],
+//           session: { kind, status, started_at, ends_at, block_until } | null,
+//           program: { day, length, banked, window_ends_at } | null }
 // offset = server clock minus this computer's clock, in ms. Changing the
 // computer's clock after a sync does not matter for longer than one sync.
 
@@ -20,13 +22,29 @@ export function blockEnd(session, serverNow) {
   return end > serverNow ? end : null;
 }
 
-/** Which lists are blocked right now. */
+/** When the messaging window closes (server ms), or null if it is not open. */
+export function windowEnd(state, serverNow) {
+  const end = Date.parse(state?.program?.window_ends_at ?? "");
+  return end > serverNow ? end : null;
+}
+
+/** Which lists are blocked right now. A session blocks everything, window or not. */
 export function activeLists(state, serverNow) {
-  const on = new Set();
-  if (state && blockEnd(state.session, serverNow) !== null) {
-    on.add("scroll").add("messaging").add("focus");
-  }
-  return on;
+  if (!state) return new Set();
+  if (blockEnd(state.session, serverNow) !== null) return new Set(["scroll", "messaging", "focus"]);
+  if (!state.program) return new Set();
+  return windowEnd(state, serverNow) ? new Set(["scroll"]) : new Set(["scroll", "messaging"]);
+}
+
+/** Next moment the answer above can change by itself, or null. */
+export function nextEdge(state, serverNow) {
+  const ends = [blockEnd(state?.session, serverNow), windowEnd(state, serverNow)].filter((t) => t !== null);
+  return ends.length ? Math.min(...ends) : null;
+}
+
+/** "Program day 6. 5 clean days banked. 9 to go." */
+export function programLine(p) {
+  return `Program day ${p.day}. ${p.banked} clean day${p.banked === 1 ? "" : "s"} banked. ${p.length - p.banked} to go.`;
 }
 
 /** Least specific first: longer host wins, then longer path. */

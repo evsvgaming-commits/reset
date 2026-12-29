@@ -1,4 +1,4 @@
-import { blockEnd, clock } from "../lib/blocking.js";
+import { activeLists, blockEnd, clock, programLine, windowEnd } from "../lib/blocking.js";
 
 const $ = (id) => document.getElementById(id);
 const TAGS = { homework: "Homework", sat: "SAT", business: "Business", reading: "Reading", other: "Other" };
@@ -15,11 +15,19 @@ async function show() {
   const draw = () => {
     const ses = s.state?.session;
     const end = blockEnd(ses, now());
-    if (!end) return $("status").replaceChildren(line("Paired. Nothing blocked."));
+    const program = s.state?.program ? [line(programLine(s.state.program), "muted")] : [];
+    if (!end) {
+      const win = windowEnd(s.state, now());
+      return $("status").replaceChildren(
+        line(activeLists(s.state, now()).size ? (win ? `Messaging open. ${clock(win - now())} left.` : "Scroll and messaging blocked.") : "Paired. Nothing blocked."),
+        ...program,
+      );
+    }
     $("status").replaceChildren(
       line(ses.status === "failed" ? "Session failed. Still blocking." : `${TAGS[ses.tag]} session. Blocking.`),
       line(ses.kind === "baseline" ? "Baseline. Counting up." : `${clock(end - now())} left.`, "mono"),
       line(ses.status === "running" && ses.kind === "ladder" ? `Attempts: ${ses.blocked_hits} of 3.` : "", "muted"),
+      ...program,
     );
   };
   draw();

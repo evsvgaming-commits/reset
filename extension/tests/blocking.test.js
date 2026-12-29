@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeLists, blockEnd, clock, isBlocked, matchEntry, toRules } from "../lib/blocking.js";
+import { activeLists, blockEnd, clock, isBlocked, matchEntry, nextEdge, programLine, toRules } from "../lib/blocking.js";
 
 const lists = [
   { list: "scroll", host: "instagram.com", path: "" },
@@ -68,6 +68,33 @@ test("rules: specific beats general, inactive lists become allow", () => {
   assert.equal(find("https://www.youtube.com/shorts/1").action.type, "redirect");
   assert.equal(find("https://www.youtube.com/watch?v=1").action.type, "allow");
   assert.equal(new Set(rules.map((r) => r.id)).size, rules.length);
+});
+
+test("a program blocks scroll and messaging all day, not regular YouTube", () => {
+  const state = { lists, session: null, program: { day: 6, length: 14, banked: 5, window_ends_at: null } };
+  const b = (u) => isBlocked(state, u, T0);
+  assert.equal(b("https://www.instagram.com/"), true);
+  assert.equal(b("https://www.youtube.com/shorts/x"), true);
+  assert.equal(b("https://www.youtube.com/watch?v=1"), false);
+  assert.equal(b("https://web.whatsapp.com/"), true);
+  assert.equal(nextEdge(state, T0), null);
+  assert.equal(programLine(state.program), "Program day 6. 5 clean days banked. 9 to go.");
+});
+
+test("the messaging window opens messaging only, and closes on time", () => {
+  const state = { lists, session: null, program: { day: 1, length: 7, banked: 0, window_ends_at: iso(min(30)) } };
+  assert.equal(isBlocked(state, "https://www.instagram.com/direct/inbox", min(29)), false);
+  assert.equal(isBlocked(state, "https://www.instagram.com/", min(29)), true);
+  assert.equal(isBlocked(state, "https://www.instagram.com/direct/inbox", min(30)), true);
+  assert.equal(nextEdge(state, min(1)), min(30));
+});
+
+test("a session overrides an open messaging window", () => {
+  const state = { lists, session: ladder("running"), program: { day: 1, length: 7, banked: 0, window_ends_at: iso(min(30)) } };
+  assert.equal(isBlocked(state, "https://web.whatsapp.com/", min(24)), true);
+  assert.equal(isBlocked(state, "https://web.whatsapp.com/", min(26)), false);
+  assert.equal(isBlocked(state, "https://www.tiktok.com/", min(26)), true);
+  assert.equal(nextEdge(state, min(1)), min(25));
 });
 
 test("clock", () => {

@@ -13,7 +13,7 @@ export function RemoveList({
   placeholder,
 }: {
   items: { id: string; label: string; note?: string }[];
-  remove: (id: string) => Promise<ActionResult>;
+  remove?: (id: string) => Promise<ActionResult>; // left out while locked
   add?: (prev: ActionResult, form: FormData) => Promise<ActionResult>;
   field?: string;
   hidden?: Record<string, string>;
@@ -23,6 +23,7 @@ export function RemoveList({
   const [error, setError] = useState<string | null>(null);
 
   function run(id: string) {
+    if (!remove) return;
     setError(null);
     start(async () => {
       const r = await remove(id);
@@ -39,15 +40,17 @@ export function RemoveList({
               {i.label}
               {i.note && <span className="block text-sm text-muted">{i.note}</span>}
             </span>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run(i.id)}
-              aria-label={`Remove ${i.label}`}
-              className="shrink-0 py-1 text-sm text-muted underline underline-offset-4"
-            >
-              Remove
-            </button>
+            {remove && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(i.id)}
+                aria-label={`Remove ${i.label}`}
+                className="shrink-0 py-1 text-sm text-muted underline underline-offset-4"
+              >
+                Remove
+              </button>
+            )}
           </li>
         ))}
       </ul>

@@ -5,7 +5,15 @@ import { archiveRule, discardRuleChange } from "@/app/(app)/actions";
 import { describeDays, describeRule, type RuleVersion } from "@/lib/domain/rules";
 import { RuleForm } from "./rule-form";
 
-export function RuleSettingsItem({ current, pending }: { current: RuleVersion | null; pending: RuleVersion | null }) {
+export function RuleSettingsItem({
+  current,
+  pending,
+  locked,
+}: {
+  current: RuleVersion | null;
+  pending: RuleVersion | null;
+  locked: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +63,7 @@ export function RuleSettingsItem({ current, pending }: { current: RuleVersion | 
             Discard change
           </button>
         )}
-        {!pending?.archived && current && (
+        {!locked && !pending?.archived && current && (
           <button type="button" disabled={busy} onClick={() => run(archiveRule)} className="text-muted underline underline-offset-4">
             Remove from tomorrow
           </button>

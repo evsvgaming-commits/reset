@@ -15,7 +15,8 @@ const UUID = /^[0-9a-f-]{36}$/;
 export default async function FocusPage({ searchParams }: PageProps<"/focus">) {
   const { s } = await searchParams;
   const showId = typeof s === "string" && UUID.test(s) ? s : null;
-  const base = await loadBase();
+  // A running timer is not interrupted by a debrief. Everything else is.
+  const base = await loadBase({ gate: false });
   const view = await loadFocus(base, showId);
   const time = (iso: string) => formatLocalTime(new Date(iso), base.tz);
 
@@ -38,6 +39,8 @@ export default async function FocusPage({ searchParams }: PageProps<"/focus">) {
       />
     );
   }
+
+  if (base.openSlips > 0) redirect("/debrief");
 
   const holding = view.blockingUntil && (
     <p className="text-muted">Sites stay blocked until {time(view.blockingUntil)}.</p>

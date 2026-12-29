@@ -124,6 +124,64 @@ export async function removeDevice(id: string): Promise<ActionResult> {
   return rpc("remove_device", { p_id: id });
 }
 
+export async function saveMessagingWindow(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  return rpc("save_messaging_window", { p_minutes: Number(form.get("minutes")) });
+}
+
+// ---------------------------------------------------------------- program and slips
+
+export async function startProgram(days: number): Promise<ActionResult> {
+  return rpc("start_program", { p_days: days });
+}
+
+export async function endProgram(): Promise<ActionResult> {
+  return rpc("end_program", {});
+}
+
+export async function keepProgram(): Promise<ActionResult> {
+  return rpc("keep_program", {});
+}
+
+export async function logSlip(): Promise<ActionResult> {
+  return rpc("log_slip", {});
+}
+
+export async function saveDebrief(_prev: DebriefState, form: FormData): Promise<DebriefState> {
+  const values = {
+    what: String(form.get("what") ?? ""),
+    trigger: String(form.get("trigger") ?? ""),
+    plan_if: String(form.get("plan_if") ?? ""),
+    plan_then: String(form.get("plan_then") ?? ""),
+  };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("save_debrief", {
+    p_what: values.what,
+    p_trigger: values.trigger || null,
+    p_if: values.plan_if,
+    p_then: values.plan_then,
+  });
+  if (error) return { error: message(error), values };
+  redirect("/");
+}
+
+export type DebriefState = {
+  error?: string;
+  values?: { what: string; trigger: string; plan_if: string; plan_then: string };
+};
+
+export async function startMessagingWindow(): Promise<ActionResult> {
+  return rpc("start_messaging_window", {});
+}
+
+/** The extension did not answer in a browser where it used to. True while a program is running. */
+export async function reportBlockerMissing(deviceId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("report_blocker_missing", { p_device_id: deviceId });
+  if (error || !data) return false;
+  refresh();
+  return true;
+}
+
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
   await supabase.auth.signOut();

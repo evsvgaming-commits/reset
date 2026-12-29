@@ -1,16 +1,19 @@
-import { FocusTargetForm } from "@/components/focus-target-form";
+import { MinutesForm } from "@/components/minutes-form";
 import { NewRule } from "@/components/new-rule";
 import { PairBrowser } from "@/components/pair-browser";
 import { RemoveList } from "@/components/remove-list";
 import { RuleSettingsItem } from "@/components/rule-settings-item";
 import { SyncBlocker } from "@/components/sync-blocker";
-import { type BlockEntry, type Device, loadBase, loadBlocker, loadReplacements, tomorrowOf } from "@/lib/data";
+import { type BlockEntry, type Device, isLocked, loadBase, loadBlocker, loadReplacements, tomorrowOf } from "@/lib/data";
 import { versionOn, type RuleVersion } from "@/lib/domain/rules";
-import { addBlockEntry, addReplacement, removeBlockEntry, removeDevice, removeReplacement, signOut } from "../actions";
+import {
+  addBlockEntry, addReplacement, removeBlockEntry, removeDevice, removeReplacement, saveFocusTarget,
+  saveMessagingWindow, signOut,
+} from "../actions";
 
 const LISTS: { list: BlockEntry["list"]; title: string; note: string }[] = [
-  { list: "scroll", title: "Scroll list", note: "Blocked in every session." },
-  { list: "messaging", title: "Messaging list", note: "Blocked in every session." },
+  { list: "scroll", title: "Scroll list", note: "Blocked in every session, and all day during a program." },
+  { list: "messaging", title: "Messaging list", note: "Blocked in every session, and all day during a program except the messaging window." },
   { list: "focus", title: "Sessions only", note: "Blocked in sessions, never outside them." },
 ];
 
@@ -38,15 +41,19 @@ export default async function SettingsPage() {
     .filter((i) => i.current || (i.pending && !i.pending.archived))
     .sort((a, b) => (base.order.get(a.ruleId) ?? 0) - (base.order.get(b.ruleId) ?? 0));
 
-  const targetToday = versionOn(base.settingsVersions, base.today)?.focus_target_minutes ?? 90;
-  const targetTomorrow = versionOn(base.settingsVersions, tomorrow)?.focus_target_minutes ?? null;
+  const now = versionOn(base.settingsVersions, base.today)!;
+  const next = versionOn(base.settingsVersions, tomorrow)!;
+  const locked = isLocked(base);
 
   return (
     <>
       <h1 className="mb-1 text-2xl font-bold">Settings</h1>
       <p className="mb-6 text-sm text-muted">
-        Rules and targets change from tomorrow. Today stays as it was set. Lists and browsers change now.
+        Rules and minutes change from tomorrow. Today stays as it was set. Lists and browsers change now.
       </p>
+      {locked && (
+        <p className="mb-6 border-l-2 border-accent pl-3">Locked during the program. You can tighten, not loosen.</p>
+      )}
 
       <section aria-labelledby="rules" className="mb-10">
         <h2 id="rules" className="text-sm uppercase tracking-widest text-muted">
@@ -54,17 +61,34 @@ export default async function SettingsPage() {
         </h2>
         <ul className="border-b border-line">
           {items.map((i) => (
-            <RuleSettingsItem key={i.ruleId} current={i.current} pending={i.pending} />
+            <RuleSettingsItem key={i.ruleId} current={i.current} pending={i.pending} locked={locked} />
           ))}
         </ul>
         <NewRule />
       </section>
 
-      <section aria-labelledby="focus" className="mb-10">
-        <h2 id="focus" className="mb-2 text-sm uppercase tracking-widest text-muted">
-          Focus
+      <section aria-labelledby="minutes" className="mb-10 flex flex-col gap-6">
+        <h2 id="minutes" className="-mb-4 text-sm uppercase tracking-widest text-muted">
+          Minutes
         </h2>
-        <FocusTargetForm current={targetToday} pending={targetTomorrow} />
+        <MinutesForm
+          id="target"
+          label="Daily focus target"
+          current={now.focus_target_minutes}
+          pending={next.focus_target_minutes}
+          min={10}
+          max={600}
+          save={saveFocusTarget}
+        />
+        <MinutesForm
+          id="window"
+          label="Messaging window"
+          current={now.messaging_window_minutes}
+          pending={next.messaging_window_minutes}
+          min={5}
+          max={240}
+          save={saveMessagingWindow}
+        />
       </section>
 
       <section id="browsers" aria-labelledby="browsers-h" className="mb-10 scroll-mt-4">
@@ -74,7 +98,7 @@ export default async function SettingsPage() {
         {devices.length === 0 ? (
           <p className="text-muted">None. Sessions on a computer need one.</p>
         ) : (
-          <RemoveList items={devices.map((d) => ({ id: d.id, label: d.name, note: lastSeen(d) }))} remove={removeDevice} />
+          <RemoveList items={devices.map((d) => ({ id: d.id, label: d.name, note: lastSeen(d) }))} remove={locked ? undefined : removeDevice} />
         )}
         <PairBrowser />
       </section>
@@ -87,7 +111,7 @@ export default async function SettingsPage() {
           <p className="mb-2 text-sm text-muted">{note}</p>
           <RemoveList
             items={entries.filter((e) => e.list === list).map((e) => ({ id: e.id, label: e.host + e.path }))}
-            remove={removeBlockEntry}
+            remove={locked ? undefined : removeBlockEntry}
             add={addBlockEntry}
             field="site"
             hidden={{ list }}

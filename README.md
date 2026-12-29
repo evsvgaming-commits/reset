@@ -2,7 +2,7 @@
 
 A personal app for cutting short-form video and compulsive texting, and for rebuilding attention span.
 
-- `web/`: Next.js app (Today, rules, score; focus sessions, urges; later program, reviews). Installable on a phone.
+- `web/`: Next.js app (Today, rules, score; focus sessions, urges, program; later reviews). Installable on a phone.
 - `extension/`: Chrome and Edge blocker controlled by the app.
 - `supabase/`: database migrations and SQL tests.
 
@@ -74,6 +74,8 @@ Or use git: `git clone https://github.com/evsvgaming-commits/reset.git`.
 
 Replace the files in the same folder (or `git pull`), then click the reload arrow on Reset Blocker in
 `chrome://extensions` or `edge://extensions`. It stays paired. Reload any open Reset tab.
+
+Do not click **Remove** to update it. Removing it unpairs the browser, and during a program it logs a slip.
 
 ### Not covered
 

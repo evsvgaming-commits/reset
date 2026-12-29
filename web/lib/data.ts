@@ -7,6 +7,7 @@ import {
 } from "@/lib/domain/rules";
 import { type FocusSession, focusMinutesOn, focusSpan } from "@/lib/domain/focus";
 import type { LadderState } from "@/lib/domain/ladder";
+import type { Program, Slip } from "@/lib/domain/program";
 import { dailyScore, type Score } from "@/lib/domain/score";
 import type { Urge } from "@/lib/domain/urges";
 import {
@@ -28,10 +29,22 @@ export interface Base {
   settingsVersions: SettingsVersion[];
   versions: RuleVersion[];
   order: Map<string, number>;
+  program: Program | null; // the running one, or the latest
+  slipDays: Set<DateStr>;
+  openSlips: number; // waiting for a debrief
+  gateRuleId: string | null;
 }
 
-/** Signed-in user plus the slow-changing data every screen needs. */
-export async function loadBase(): Promise<Base> {
+/** Whether a program is running, which locks the rules. */
+export function isLocked(base: Base): boolean {
+  return base.program?.status === "running";
+}
+
+/**
+ * Signed-in user plus the slow-changing data every screen needs. A slip without
+ * a debrief sends every screen to /debrief; `gate: false` skips that.
+ */
+export async function loadBase({ gate = true }: { gate?: boolean } = {}): Promise<Base> {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   const userId = auth?.claims?.sub;
@@ -40,15 +53,25 @@ export async function loadBase(): Promise<Base> {
   // Closes a session whose time ran out while no page was open.
   await supabase.rpc("settle_sessions");
 
-  const [settings, sv, rules, rv] = await Promise.all([
-    supabase.from("settings").select("timezone,start_day").single(),
+  const [settings, sv, rules, rv, program, slips] = await Promise.all([
+    supabase.from("settings").select("timezone,start_day,gate_rule_id").single(),
     supabase.from("settings_versions").select("effective_from,focus_target_minutes,messaging_window_minutes"),
     supabase.from("rules").select("id,position"),
     supabase.from("rule_versions").select(
       "rule_id,effective_from,name,kind,active_days,window_start,window_end,session_tag,session_min_minutes,archived",
     ),
+    supabase
+      .from("programs")
+      .select("id,length_days,start_day,status,ends_after_day,finished_day")
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("slips").select("day,debriefed_at"),
   ]);
-  for (const r of [settings, sv, rules, rv]) if (r.error) throw new Error(r.error.message);
+  for (const r of [settings, sv, rules, rv, program, slips]) if (r.error) throw new Error(r.error.message);
+
+  const openSlips = (slips.data ?? []).filter((x) => !x.debriefed_at).length;
+  if (gate && openSlips > 0) redirect("/debrief");
 
   const tz = settings.data?.timezone ?? DEFAULT_TZ;
   const now = new Date();
@@ -61,6 +84,10 @@ export async function loadBase(): Promise<Base> {
     settingsVersions: (sv.data ?? []) as SettingsVersion[],
     versions: (rv.data ?? []) as RuleVersion[],
     order: new Map((rules.data ?? []).map((r) => [r.id as string, r.position as number])),
+    program: program.data as Program | null,
+    slipDays: new Set((slips.data ?? []).map((x) => x.day as DateStr)),
+    openSlips,
+    gateRuleId: settings.data!.gate_rule_id,
   };
 }
 
@@ -83,6 +110,7 @@ export interface DayView {
   focusMinutes: number;
   focusTarget: number;
   focusSpan: number;
+  slipped: boolean;
 }
 
 export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
@@ -115,7 +143,7 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
 
   const target = versionOn(base.settingsVersions, day)?.focus_target_minutes ?? 90;
   const focusMinutes = focusMinutesOn(sessions, day);
-  const clean = true; // Phase 5: no slips that day.
+  const clean = !base.slipDays.has(day);
   const reviewDone = false; // Phase 6: evening review.
   const score = dailyScore({
     rulesActive: rows.length,
@@ -129,6 +157,7 @@ export async function loadDay(base: Base, day: DateStr): Promise<DayView> {
   return {
     day, isToday: day === base.today, rows, score, focusMinutes, focusTarget: target,
     focusSpan: focusSpan(sessions, day),
+    slipped: !clean,
   };
 }
 
@@ -260,4 +289,48 @@ export async function loadBlocker(): Promise<{ entries: BlockEntry[]; devices: D
       minutesAgo: Math.max(0, Math.floor((Date.now() - Date.parse(d.last_seen_at)) / 60_000)),
     })),
   };
+}
+
+// ---------------------------------------------------------------- program and slips
+
+/** null: no program. Otherwise what the Today screen should offer. */
+export type Messaging =
+  | null
+  | { state: "locked"; rule: string }
+  | { state: "ready"; minutes: number }
+  | { state: "open"; endsAt: string }
+  | { state: "used" };
+
+export async function loadMessaging(base: Base, today: DayView): Promise<Messaging> {
+  if (!isLocked(base)) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("messaging_windows")
+    .select("day,ends_at")
+    .order("ends_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  // A window started just before midnight runs its full length.
+  if (data && Date.parse(data.ends_at) > Date.now()) return { state: "open", endsAt: data.ends_at };
+  if (data?.day === base.today) return { state: "used" };
+  const gate = today.rows.find((r) => r.ruleId === base.gateRuleId);
+  if (gate && gate.status !== "done") return { state: "locked", rule: gate.name };
+  return { state: "ready", minutes: versionOn(base.settingsVersions, base.today)?.messaging_window_minutes ?? 30 };
+}
+
+export type SlipWithHost = Slip & { host: string | null; trigger: string | null };
+
+/** Newest first. */
+export async function loadSlips(limit: number): Promise<SlipWithHost[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("slips")
+    .select("id,day,created_at,kind,debriefed_at,plan_if,plan_then,trigger,urges(host,trigger)")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return (data as unknown as (SlipWithHost & { urges: { host: string | null; trigger: string | null } | null })[]).map(
+    ({ urges, ...s }) => ({ ...s, host: urges?.host ?? null, trigger: s.trigger ?? urges?.trigger ?? null }),
+  );
 }

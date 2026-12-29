@@ -88,7 +88,7 @@ export function UrgeFlow({ replacements, children }: { replacements: string[]; c
 
       {step.at === "done" && (
         <>
-          <h1 className="text-3xl font-bold">{step.result === "beat" ? "Logged. Beat it." : "Logged. Gave in."}</h1>
+          <h1 className="text-3xl font-bold">{step.result === "beat" ? "Logged. Beat it." : "Slip logged. Streak: 0."}</h1>
           <Link href="/" className="mt-8 bg-accent py-4 text-center text-lg font-bold text-on-accent">
             Done
           </Link>

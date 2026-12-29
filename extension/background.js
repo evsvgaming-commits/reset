@@ -1,5 +1,5 @@
 import { SUPABASE_KEY, SUPABASE_URL } from "./config.js";
-import { activeLists, blockEnd, isBlocked, toRules } from "./lib/blocking.js";
+import { activeLists, isBlocked, nextEdge, toRules } from "./lib/blocking.js";
 
 // The service worker sleeps after ~30 s. Everything it needs is in
 // chrome.storage.local, the redirect rules persist on their own, and alarms
@@ -41,7 +41,10 @@ async function doSync() {
         p_incognito: incognito,
         p_version: chrome.runtime.getManifest().version,
       });
-      const state = { offset: Date.parse(s.now) - Date.now(), lists: s.lists, session: s.session, replacements: s.replacements };
+      const state = {
+        offset: Date.parse(s.now) - Date.now(),
+        lists: s.lists, session: s.session, program: s.program ?? null, replacements: s.replacements,
+      };
       await store.set({ state, syncedAt: Date.now() });
     } catch (e) {
       // Removed in Settings: this browser is no longer paired.
@@ -64,10 +67,10 @@ async function apply() {
   await chrome.action.setBadgeBackgroundColor({ color: "#ffb000" });
   await chrome.action.setBadgeText({ text: on.size ? "ON" : "" });
 
+  const edge = nextEdge(state, serverNow(state));
+  if (edge) chrome.alarms.create("edge", { when: edge - state.offset + 500 });
   if (on.size) {
-    const end = blockEnd(state.session, serverNow(state));
-    if (end) chrome.alarms.create("edge", { when: end - state.offset + 500 });
-    // Tabs that were open before the session started. Not counted as attempts.
+    // Tabs that were open before blocking started. Not counted as attempts.
     for (const tab of await chrome.tabs.query({})) {
       if (tab.url && isBlocked(state, tab.url, serverNow(state))) {
         chrome.tabs.update(tab.id, { url: `${BLOCK_PAGE}?sweep=1#${tab.url}` }).catch(() => {});

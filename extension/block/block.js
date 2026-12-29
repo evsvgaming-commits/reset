@@ -1,4 +1,4 @@
-import { blockEnd, clock } from "../lib/blocking.js";
+import { blockEnd, clock, programLine } from "../lib/blocking.js";
 
 const $ = (id) => document.getElementById(id);
 const DELAY_S = 90;
@@ -24,8 +24,16 @@ function status(state, stillBlocked) {
   const now = () => Date.now() + (state?.offset ?? 0);
   const s = state?.session;
   const end = blockEnd(s, now());
-  if (!end || !stillBlocked) {
+  if (!stillBlocked) {
     $("what").textContent = "Nothing is blocked now.";
+    return;
+  }
+  if (state.program) {
+    $("program").hidden = false;
+    $("program").textContent = programLine(state.program);
+  }
+  if (!end) {
+    $("what").textContent = "Blocked all day.";
     return;
   }
   if (s.status === "failed") {
@@ -38,7 +46,7 @@ function status(state, stillBlocked) {
     const left = end - now();
     if (left <= 0) {
       $("time").hidden = true;
-      $("what").textContent = "Session over.";
+      $("what").textContent = state.program ? "Session over. Still blocked by the program." : "Session over.";
       return clearInterval(timer);
     }
     $("time").textContent = s.kind === "baseline" ? clock(now() - Date.parse(s.started_at)) : clock(left);
@@ -87,8 +95,8 @@ function urgeFlow(urgeId, replacements) {
   const result = () => step(`${picked.replacement}. Then log it.`,
     choices([["beat", "Beat it"], ["gave_in", "Gave in"]], "two", async (v) => {
       const r = await chrome.runtime.sendMessage({ type: "finishUrge", urgeId, ...picked, result: v });
-      step(r?.error ? "Not saved. No connection." : v === "beat" ? "Logged. Beat it." : "Logged. Gave in.",
-        el("p", { className: "muted", textContent: "Close this tab. Go back to work." }));
+      step(r?.error ? "Not saved. No connection." : v === "beat" ? "Logged. Beat it." : "Slip logged. Streak: 0.",
+        el("p", { className: "muted", textContent: v === "beat" ? "Close this tab. Go back to work." : "Still blocked. Debrief in the Reset app." }));
     }));
 
   trigger();

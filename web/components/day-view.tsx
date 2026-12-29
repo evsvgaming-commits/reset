@@ -34,6 +34,7 @@ export function DayView({
       <ScoreBlock score={view.score} label={view.isToday ? "Score so far" : "Score"} />
       <p className="-mt-5 mb-6 text-sm text-muted">
         Focus {view.focusMinutes} of {view.focusTarget} min. Focus Span {view.focusSpan} min.
+        {view.slipped && " Slipped. The day doesn't count."}
       </p>
       {children}
 
